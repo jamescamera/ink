@@ -228,6 +228,7 @@
       <button class="b on" data-v="ink">Ink</button>
       <button class="b" data-v="chalk">Chalk</button>
       <button class="b" data-v="point">Pointillist</button>
+      <button class="b" data-v="process">Process</button>
     </div>
   </div>
   <div class="grid2">
@@ -236,6 +237,7 @@
     <div class="field"><label>Wander <b id="vWander">40</b></label><input type="range" id="sWander" min="4" max="100" value="40"></div>
     <div class="field"><label>Bleed <b id="vBleed">18</b></label><input type="range" id="sBleed" min="0" max="92" value="18"></div>
     <div class="field"><label>Bite <b id="vBite">52</b></label><input type="range" id="sBite" min="0" max="100" value="52"></div>
+    <div class="field"><label>Registration <b id="vReg">18</b></label><input type="range" id="sReg" min="0" max="100" value="18"></div>
   </div>
   <div class="field">
     <div class="row">
@@ -248,7 +250,7 @@
       <button class="b" id="bClose">Close</button>
     </div>
   </div>
-  <p class="note">Every grain takes a small random step each frame and keeps it more readily when it lands somewhere the picture wants ink. Nothing directs them and nothing is added — the engraving is what a fixed quantity of ink settles into. Tone sends them to the darks, Line sends them to the edges, Bite decides how hard they crowd together. Shake scatters them to start again.</p>
+  <p class="note">Every grain takes a small random step each frame and keeps it more readily when it lands somewhere the picture wants ink. Nothing directs them and nothing is added — the engraving is what a fixed quantity of ink settles into. Tone sends them to the darks, Line sends them to the edges, Bite decides how hard they crowd together. Process divides the ink equally between cyan, magenta, yellow and black plates, each finding its own colour; Registration pulls the plates out of alignment the way a press does. Shake scatters them to start again.</p>
 
   <div class="credit">
     <a href="https://x.com/minted_i">By Yoshi Babaganoush</a>
@@ -285,7 +287,7 @@
   var W=0,H=0,DPR=1;
   var facing='user', stream=null, ready=false, held=false;
 
-  var opt={ pig:'ink', n:6000, line:35, wander:40, bleed:18, bite:52 };
+  var opt={ pig:'ink', n:6000, line:35, wander:40, bleed:18, bite:52, reg:18 };
 
   var raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame ||
             function(f){ return setTimeout(f,16); };
@@ -310,10 +312,12 @@
   var FW=0, FH=0;
   var src=document.createElement('canvas'), sx2=src.getContext('2d');
   var want=null;      // how much ink each place deserves, 1..255
+  var wantP=null;     // one field per plate when printing in process colour
   var pixels=null;    // for pointillist colour
 
   /* ---------- the ink ---------- */
   var gx=null, gy=null;          // grain positions, field coordinates
+  var plate=null;                // which plate each grain belongs to, C M Y K
   var cellW=0, cellH=0, CELL=5, cap=3;
   var occ=null;                  // how many grains sit in each cell
 
@@ -327,6 +331,9 @@
   function charge(){
     var n=opt.n, i;
     gx=new Float32Array(n); gy=new Float32Array(n);
+    // the ink is divided equally between the four plates, in contiguous blocks
+    plate=new Uint8Array(n);
+    for(i=0;i<n;i++) plate[i]=(i*4/n)|0;
     cellW=Math.max(1,Math.ceil(FW/CELL));
     cellH=Math.max(1,Math.ceil(FH/CELL));
     occ=new Int32Array(cellW*cellH);
@@ -345,6 +352,8 @@
     FH=Math.max(8, Math.round(FW*(H/Math.max(W,1))));
     src.width=FW; src.height=FH;
     want=new Uint8Array(FW*FH);
+    wantP=[new Uint8Array(FW*FH), new Uint8Array(FW*FH),
+           new Uint8Array(FW*FH), new Uint8Array(FW*FH)];
     charge();
   }
 
@@ -460,18 +469,40 @@
     }
   }
 
+  /* ---------- separate the picture into four plates ---------- */
+  function buildPlates(){
+    var m=opt.line/100, i, o, r, g, b, k, ik, c, mg, yl, edge;
+    var n=FW*FH;
+    for(i=0;i<n;i++){
+      o=i*4;
+      r=pixels[o]/255; g=pixels[o+1]/255; b=pixels[o+2]/255;
+      k=1-Math.max(r,Math.max(g,b));
+      ik=1-k;
+      if(ik<0.004){ c=0; mg=0; yl=0; }
+      else { c=(1-r-k)/ik; mg=(1-g-k)/ik; yl=(1-b-k)/ik; }
+      edge = m>0 ? (want[i]/255) : 0;
+      wantP[0][i]=biteLut[(((1-m)*c  + m*edge)*255)|0];
+      wantP[1][i]=biteLut[(((1-m)*mg + m*edge)*255)|0];
+      wantP[2][i]=biteLut[(((1-m)*yl + m*edge)*255)|0];
+      wantP[3][i]=biteLut[(((1-m)*k  + m*edge)*255)|0];
+    }
+  }
+
   /* ---------- the grains redistribute themselves ---------- */
+  var Wf=null;   // the field the grain currently being moved is reading
   function wAt(x,y){
     if(x<0)x=0; else if(x>FW-1)x=FW-1;
     if(y<0)y=0; else if(y>FH-1)y=FH-1;
-    return want[(y|0)*FW+(x|0)];
+    return Wf[(y|0)*FW+(x|0)];
   }
   function walk(){
     var n=opt.n, step=0.6 + (opt.wander/100)*5.5;
     var sweeps=3, drift=5;
     var s, i, x, y, nx, ny, oldC, newC, wOld, wNew, dxw, dyw;
+    var proc = (opt.pig==='process');
     for(s=0;s<sweeps;s++){
       for(i=0;i<n;i++){
+        Wf = proc ? wantP[plate[i]] : want;
         x=gx[i]; y=gy[i];
 
         // lean toward wherever the picture wants more ink...
@@ -490,8 +521,8 @@
         // ink cannot stack: a full cell turns the grain away
         if(newC!==oldC && occ[newC]>=cap) continue;
 
-        wOld=want[((y|0)*FW + (x|0))];
-        wNew=want[((ny|0)*FW + (nx|0))];
+        wOld=Wf[((y|0)*FW + (x|0))];
+        wNew=Wf[((ny|0)*FW + (nx|0))];
 
         // keep the step outright if it is better, sometimes if it is worse
         if(wNew>=wOld || Math.random() < wNew/wOld){
@@ -503,6 +534,14 @@
   }
 
   /* ---------- pull the print ---------- */
+  var INKS=['rgb(0,174,239)','rgb(236,0,140)','rgb(255,242,0)','rgb(26,26,26)'];
+  function canMul(){
+    var c=document.createElement('canvas').getContext('2d');
+    c.globalCompositeOperation='multiply';
+    return c.globalCompositeOperation==='multiply';
+  }
+  var MUL=canMul();
+
   function draw(){
     var SWp=stage.width, SHp=stage.height;
     var paper = opt.pig==='chalk' ? '#17150F' : '#EFE9DC';
@@ -518,7 +557,27 @@
     var d=Math.max(1.1, kx*0.92);
     var n=opt.n, i, px, py, o;
 
-    if(opt.pig==='point'){
+    if(opt.pig==='process'){
+      // four plates, laid one over another, slightly out of register
+      var reg=(opt.reg/100)*3.4;
+      var offs=[[-reg,-reg*0.45],[reg*0.85,-reg*0.6],[-reg*0.55,reg*0.9],[0,0]];
+      var q=Math.ceil(n/4), p, from, to, ox, oy, W2;
+      ctx.globalCompositeOperation = MUL ? 'multiply' : 'source-over';
+      for(p=0;p<4;p++){
+        from=p*q; to=Math.min(n,from+q);
+        if(from>=to) continue;
+        ox=offs[p][0]; oy=offs[p][1];
+        W2=wantP[p];
+        ctx.fillStyle=INKS[p];
+        for(i=from;i<to;i++){
+          px=gx[i]; py=gy[i];
+          // a plate only prints where it actually carries ink
+          if(W2[((py|0)*FW)+(px|0)] < 34) continue;
+          ctx.fillRect((px+ox)*kx, (py+oy)*ky, d, d);
+        }
+      }
+      ctx.globalCompositeOperation='source-over';
+    } else if(opt.pig==='point'){
       for(i=0;i<n;i++){
         px=gx[i]; py=gy[i];
         o=(((py|0)*FW)+(px|0))*4;
@@ -537,6 +596,7 @@
   function tick(){
     if(grab()){
       buildWant();
+      if(opt.pig==='process') buildPlates();
       if(!held) walk();
       draw();
     }
@@ -757,6 +817,7 @@
   slide('sWander','vWander','wander',false);
   slide('sBleed','vBleed','bleed',false);
   slide('sBite','vBite','bite',false);
+  slide('sReg','vReg','reg',false);
 
   document.getElementById('bShake').addEventListener('click', charge);
   document.getElementById('bHold').addEventListener('click', function(){
