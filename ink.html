@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#EFE9DC">
+<title>INK — a camera with a fixed amount of ink</title>
+<meta name="description" content="A camera holding a fixed quantity of ink. Thousands of grains walk toward detail and settle into a stipple engraving that never gains or loses a single grain. Your camera feed never leaves your device.">
+
+<meta property="og:type" content="website">
+<meta property="og:title" content="Ink — a camera with a fixed amount of ink">
+<meta property="og:description" content="Thousands of grains walk toward detail and settle into a living engraving. No grain is ever created or destroyed. Your camera feed never leaves your device.">
+<meta property="og:image" content="share.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Ink — a camera with a fixed amount of ink">
+<meta name="twitter:description" content="Thousands of grains walk toward detail and settle into a living engraving.">
+<meta name="twitter:image" content="share.png">
+
+<style>
+  :root{
+    --paper:#EFE9DC;
+    --ink:#17150F;
+    --ink-soft:#6c6455;
+    --sanguine:#A4442E;
+    --plate:rgba(23,21,15,.28);
+    --rule:rgba(23,21,15,.2);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;margin:0;background:var(--paper);overflow:hidden;}
+  body{
+    font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;
+    color:var(--ink);
+    -webkit-user-select:none;user-select:none;
+  }
+  #stage{position:fixed;top:0;left:0;width:100%;height:100%;display:block;touch-action:none;}
+  video{position:fixed;width:2px;height:2px;opacity:0;pointer-events:none;top:0;left:0;}
+
+  /* ---------- plate inscription ---------- */
+  #hud{
+    position:fixed;top:0;left:0;right:0;z-index:30;
+    padding:calc(env(safe-area-inset-top,0px) + 12px) 15px 12px;
+    display:flex;justify-content:space-between;align-items:flex-start;gap:12px;
+    pointer-events:none;mix-blend-mode:difference;
+  }
+  #hud .stack{color:#8b8b8b;}
+  #hud .n{font-size:12px;font-weight:700;letter-spacing:.3em;text-transform:uppercase;margin:0 0 3px;}
+  #hud .sub{font-size:9px;letter-spacing:.18em;text-transform:uppercase;margin:0;opacity:.8;}
+  #recDot{
+    display:none;align-items:center;gap:7px;flex:none;mix-blend-mode:normal;
+    font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--paper);
+    background:rgba(23,21,15,.75);padding:5px 9px;border-radius:20px;
+  }
+  #recDot.on{display:flex;}
+  #recDot i{width:7px;height:7px;border-radius:50%;background:var(--sanguine);animation:pulse 1.1s infinite;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+  /* ---------- deck ---------- */
+  #deck{
+    position:fixed;left:0;right:0;bottom:0;z-index:40;
+    padding:0 18px calc(env(safe-area-inset-bottom,0px) + 20px);
+    display:flex;align-items:center;justify-content:space-between;gap:14px;
+    pointer-events:none;
+  }
+  #deck > *{pointer-events:auto;}
+  .tab{
+    font:inherit;font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;
+    background:var(--ink);color:var(--paper);
+    border:0;padding:11px 13px;cursor:pointer;min-width:74px;
+    box-shadow:0 4px 16px rgba(23,21,15,.35);
+  }
+  .tab.on{background:var(--sanguine);}
+  #bShot{
+    width:72px;height:72px;border-radius:50%;flex:none;cursor:pointer;padding:0;
+    background:var(--paper);border:3px solid var(--ink);
+    box-shadow:0 4px 18px rgba(23,21,15,.35), inset 0 0 0 3px var(--paper);
+    transition:transform .1s;
+  }
+  #bShot:active{transform:scale(.92);}
+  #bRec{
+    width:52px;height:52px;border-radius:50%;flex:none;cursor:pointer;padding:0;position:relative;
+    background:var(--paper);border:2px solid var(--ink);
+    transition:transform .1s;
+  }
+  #bRec:after{
+    content:"";position:absolute;left:50%;top:50%;
+    width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;
+    background:var(--sanguine);transition:all .18s;
+  }
+  #bRec.on:after{width:17px;height:17px;margin:-8.5px 0 0 -8.5px;border-radius:3px;}
+  #bRec:active{transform:scale(.92);}
+
+  /* ---------- sheet ---------- */
+  #scrim{
+    position:fixed;top:0;left:0;right:0;bottom:0;z-index:44;
+    background:rgba(23,21,15,.3);opacity:0;visibility:hidden;
+    transition:opacity .25s,visibility .25s;
+  }
+  #scrim.on{opacity:1;visibility:visible;}
+  #sheet{
+    position:fixed;left:0;right:0;bottom:0;z-index:46;
+    max-height:48vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    background:rgba(239,233,220,.97);
+    -webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+    padding:26px 18px calc(env(safe-area-inset-bottom,0px) + 20px);
+    transform:translateY(102%);
+    transition:transform .3s cubic-bezier(.2,.8,.25,1), opacity .18s;
+    box-shadow:0 -10px 34px rgba(23,21,15,.4);
+  }
+  #sheet.on{transform:translateY(0);}
+  /* the plate mark an engraving presses into the paper */
+  #sheet:before{
+    content:"";position:absolute;top:9px;left:9px;right:9px;bottom:9px;
+    border:1px solid var(--plate);pointer-events:none;
+  }
+  #sheet:after{
+    content:"";position:absolute;top:13px;left:13px;right:13px;bottom:13px;
+    border:1px solid rgba(23,21,15,.12);pointer-events:none;
+  }
+  #sheet h2{font-size:9.5px;font-weight:400;letter-spacing:.3em;text-transform:uppercase;color:var(--ink-soft);margin:0 0 3px;}
+  #sheet .big{font-size:15px;font-weight:700;letter-spacing:.03em;margin:0 0 14px;}
+
+  .row{display:flex;gap:5px;flex-wrap:wrap;}
+  button.b{
+    font:inherit;font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;
+    background:transparent;color:var(--ink);
+    border:1px solid var(--rule);padding:9px 6px;cursor:pointer;flex:1 1 22%;min-width:0;
+    transition:background .14s,color .14s,border-color .14s;
+  }
+  button.b:active{background:var(--ink);color:var(--paper);}
+  button.b.on{background:var(--ink);border-color:var(--ink);color:var(--paper);}
+  button:focus-visible{outline:2px solid var(--sanguine);outline-offset:2px;}
+
+  .grid2{display:flex;flex-wrap:wrap;gap:0 18px;}
+  .field{margin:14px 0 0;flex:1 1 190px;}
+  .field > label{
+    display:flex;justify-content:space-between;align-items:baseline;
+    font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-soft);
+    margin-bottom:4px;
+  }
+  .field > label b{font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums;}
+  .note{font-size:9px;letter-spacing:.09em;line-height:1.8;color:var(--ink-soft);margin:16px 0 0;text-transform:uppercase;}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:18px;background:transparent;margin:0;display:block;
+  }
+  input[type=range]::-webkit-slider-runnable-track{height:1px;background:var(--rule);}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:12px;height:12px;margin-top:-6px;
+    background:var(--ink);border:0;border-radius:50%;
+  }
+  input[type=range]::-moz-range-track{height:1px;background:var(--rule);}
+  input[type=range]::-moz-range-thumb{width:12px;height:12px;background:var(--ink);border:0;border-radius:50%;}
+
+  .seg{display:flex;border:1px solid var(--rule);}
+  .seg button{border:0;border-right:1px solid var(--rule);flex:1 1 0;padding:9px 3px;}
+  .seg button:last-child{border-right:0;}
+
+  .credit{
+    display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;
+    margin:18px 0 0;padding-top:14px;border-top:1px solid var(--rule);
+    font-size:9px;letter-spacing:.13em;text-transform:uppercase;
+  }
+  .credit a{color:inherit;text-decoration:none;border-bottom:1px solid currentColor;opacity:.75;}
+  .credit span{opacity:.55;}
+
+  /* ---------- gate ---------- */
+  #gate{
+    position:fixed;top:0;left:0;right:0;bottom:0;z-index:60;background:var(--paper);
+    display:flex;align-items:center;justify-content:center;padding:30px;
+  }
+  #gate .card{
+    background:var(--paper);padding:30px 30px 28px;max-width:340px;width:100%;position:relative;
+    border:1px solid var(--plate);
+  }
+  #gate .card:before{
+    content:"";position:absolute;top:5px;left:5px;right:5px;bottom:5px;
+    border:1px solid rgba(23,21,15,.13);pointer-events:none;
+  }
+  #gate h1{font-size:15px;font-weight:700;letter-spacing:.36em;text-transform:uppercase;margin:0 0 12px;}
+  #gate p{font-size:10px;line-height:1.9;letter-spacing:.09em;color:var(--ink-soft);margin:0 0 18px;text-transform:uppercase;}
+  #gate button{width:100%;flex:none;padding:12px;font-size:10px;border:1px solid var(--ink);}
+  #err{margin-top:13px;font-size:10px;line-height:1.7;color:var(--sanguine);letter-spacing:.03em;text-transform:none;display:none;}
+
+  #flash{position:fixed;top:0;left:0;right:0;bottom:0;background:#fff;opacity:0;pointer-events:none;z-index:50;}
+  #toast{
+    position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:55;
+    background:var(--ink);color:var(--paper);
+    font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;
+    padding:9px 14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:82%;text-align:center;
+  }
+  #toast.on{opacity:1;}
+
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
+  @media (min-width:760px){
+    #sheet{left:auto;right:20px;bottom:20px;width:430px;max-height:76vh;transform:translateY(120%);}
+    #sheet.on{transform:translateY(0);}
+  }
+</style>
+</head>
+<body>
+
+<canvas id="stage"></canvas>
+<video id="vid" playsinline autoplay muted></video>
+<div id="flash"></div>
+
+<div id="hud">
+  <div class="stack">
+    <p class="n">Ink</p>
+    <p class="sub" id="hSub">6,000 grains · none created, none destroyed</p>
+  </div>
+  <span id="recDot"><i></i><span id="recTime">0:00</span></span>
+</div>
+
+<div id="deck">
+  <button class="tab" id="bSetup">Setup</button>
+  <button id="bShot" aria-label="Snapshot"></button>
+  <button id="bRec" aria-label="Record video"></button>
+</div>
+
+<div id="scrim"></div>
+
+<div id="sheet">
+  <h2>Ink</h2>
+  <p class="big">A fixed amount of ink</p>
+
+  <div class="field">
+    <label>Pigment</label>
+    <div class="seg" id="segPig">
+      <button class="b on" data-v="ink">Ink</button>
+      <button class="b" data-v="chalk">Chalk</button>
+      <button class="b" data-v="point">Pointillist</button>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="field"><label>Grains <b id="vN">6000</b></label><input type="range" id="sN" min="600" max="24000" step="200" value="6000"></div>
+    <div class="field"><label>Tone → Line <b id="vLine">35</b></label><input type="range" id="sLine" min="0" max="100" value="35"></div>
+    <div class="field"><label>Wander <b id="vWander">40</b></label><input type="range" id="sWander" min="4" max="100" value="40"></div>
+    <div class="field"><label>Bleed <b id="vBleed">18</b></label><input type="range" id="sBleed" min="0" max="92" value="18"></div>
+    <div class="field"><label>Bite <b id="vBite">52</b></label><input type="range" id="sBite" min="0" max="100" value="52"></div>
+  </div>
+  <div class="field">
+    <div class="row">
+      <button class="b" id="bShake">Shake</button>
+      <button class="b" id="bHold">Hold</button>
+      <button class="b" id="bFlip">Flip</button>
+      <button class="b" id="bMic">Sound off</button>
+      <button class="b on" id="bFmt">MP4</button>
+      <button class="b" id="bAspect">Reel 9:16</button>
+      <button class="b" id="bClose">Close</button>
+    </div>
+  </div>
+  <p class="note">Every grain takes a small random step each frame and keeps it more readily when it lands somewhere the picture wants ink. Nothing directs them and nothing is added — the engraving is what a fixed quantity of ink settles into. Tone sends them to the darks, Line sends them to the edges, Bite decides how hard they crowd together. Shake scatters them to start again.</p>
+
+  <div class="credit">
+    <a href="https://x.com/minted_i">By Yoshi Babaganoush</a>
+    <span>Your camera feed never leaves your device</span>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<div id="gate">
+  <div class="card">
+    <h1>Ink</h1>
+    <p>A camera holding a fixed quantity of ink. The grains find the picture themselves. No grain is ever created or destroyed.</p>
+    <button id="bStart">Charge the plate</button>
+    <div id="err"></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var vid   = document.getElementById('vid');
+  var stage = document.getElementById('stage');
+  var ctx   = stage.getContext('2d');
+  var gate  = document.getElementById('gate');
+  var errEl = document.getElementById('err');
+  var flash = document.getElementById('flash');
+  var sheet = document.getElementById('sheet');
+  var scrim = document.getElementById('scrim');
+  var toastEl = document.getElementById('toast');
+  var hSub  = document.getElementById('hSub');
+
+  var W=0,H=0,DPR=1;
+  var facing='user', stream=null, ready=false, held=false;
+
+  var opt={ pig:'ink', n:6000, line:35, wander:40, bleed:18, bite:52 };
+
+  var raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame ||
+            function(f){ return setTimeout(f,16); };
+  var now = function(){
+    return (window.performance && performance.now) ? performance.now() : Date.now();
+  };
+
+  var toastT=null;
+  function toast(m){
+    toastEl.textContent=m;
+    toastEl.className='on';
+    if(toastT) clearTimeout(toastT);
+    toastT=setTimeout(function(){ toastEl.className=''; },2600);
+  }
+  function commas(n){
+    var s=String(n),o='',i,c=0;
+    for(i=s.length-1;i>=0;i--){ o=s.charAt(i)+o; if(++c%3===0&&i>0) o=','+o; }
+    return o;
+  }
+
+  /* ---------- the field the grains read ---------- */
+  var FW=0, FH=0;
+  var src=document.createElement('canvas'), sx2=src.getContext('2d');
+  var want=null;      // how much ink each place deserves, 1..255
+  var pixels=null;    // for pointillist colour
+
+  /* ---------- the ink ---------- */
+  var gx=null, gy=null;          // grain positions, field coordinates
+  var cellW=0, cellH=0, CELL=5, cap=3;
+  var occ=null;                  // how many grains sit in each cell
+
+  function cellOf(x,y){
+    var cx=(x/CELL)|0, cy=(y/CELL)|0;
+    if(cx<0)cx=0; if(cy<0)cy=0;
+    if(cx>=cellW)cx=cellW-1; if(cy>=cellH)cy=cellH-1;
+    return cy*cellW+cx;
+  }
+
+  function charge(){
+    var n=opt.n, i;
+    gx=new Float32Array(n); gy=new Float32Array(n);
+    cellW=Math.max(1,Math.ceil(FW/CELL));
+    cellH=Math.max(1,Math.ceil(FH/CELL));
+    occ=new Int32Array(cellW*cellH);
+    cap=Math.max(2, Math.round(n/(cellW*cellH)*4.5));
+    for(i=0;i<n;i++){
+      gx[i]=Math.random()*FW;
+      gy[i]=Math.random()*FH;
+      occ[cellOf(gx[i],gy[i])]++;
+    }
+    readOut();
+  }
+
+  /* ---------- sizing ---------- */
+  function sizeField(){
+    FW=Math.max(8, Math.min(300, Math.round(W/2)));
+    FH=Math.max(8, Math.round(FW*(H/Math.max(W,1))));
+    src.width=FW; src.height=FH;
+    want=new Uint8Array(FW*FH);
+    charge();
+  }
+
+  function resize(){
+    DPR=Math.min(window.devicePixelRatio||1,2);
+    W=stage.clientWidth; H=stage.clientHeight;
+    stage.width=Math.round(W*DPR/2)*2;
+    stage.height=Math.round(H*DPR/2)*2;
+    if(ready) sizeField();
+  }
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', function(){ setTimeout(resize,300); });
+
+  /* ---------- camera ---------- */
+  function stopStream(){
+    if(stream){
+      var t=stream.getTracks(), i;
+      for(i=0;i<t.length;i++) t[i].stop();
+      stream=null;
+    }
+    try { vid.srcObject=null; } catch(e){}
+  }
+  function askCam(fm){
+    var v={ width:{ideal:1280}, height:{ideal:960} };
+    if(fm) v.facingMode=fm;
+    return navigator.mediaDevices.getUserMedia({ video:v, audio:false });
+  }
+  function start(){
+    var insecure=(location.protocol==='http:') &&
+                 location.hostname!=='localhost' && location.hostname!=='127.0.0.1';
+    if(insecure || window.isSecureContext===false){
+      var secure='https://'+location.host+location.pathname+location.search;
+      errEl.innerHTML='This page is loading over an insecure connection, so the browser will not '+
+        'release the camera. <a href="'+secure+'" style="color:inherit">Open the https version →</a>';
+      errEl.style.display='block';
+      return;
+    }
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      fail('This browser will not hand over a camera. Try Chrome, Edge, Firefox or Safari.');
+      return;
+    }
+    stopStream();
+    askCam({exact:facing})
+      ['catch'](function(){ return askCam(facing); })
+      ['catch'](function(){ return askCam(null); })
+      .then(function(s){
+        stream=s; vid.srcObject=s;
+        var p=vid.play();
+        if(p && p['catch']) p['catch'](function(){});
+        vid.addEventListener('loadedmetadata', begin);
+        if(vid.videoWidth) begin();
+      })['catch'](function(e){
+        fail('No camera. ' + (e && e.name ? e.name : '') + ' — check the permission for this page in your browser settings, then reload.');
+      });
+  }
+  function fail(m){ errEl.textContent=m; errEl.style.display='block'; }
+
+  function begin(){
+    if(ready) return;
+    ready=true;
+    gate.style.display='none';
+    resize(); sizeField(); tick();
+  }
+
+  function grab(){
+    if(!vid.videoWidth) return false;
+    var vw=vid.videoWidth, vh=vid.videoHeight;
+    var vr=vw/vh, cr=FW/FH, ax=0, ay=0, aw=vw, ah=vh;
+    if(vr>cr){ aw=vh*cr; ax=(vw-aw)/2; } else { ah=vw/cr; ay=(vh-ah)/2; }
+    sx2.save();
+    if(facing==='user'){ sx2.translate(FW,0); sx2.scale(-1,1); }
+    sx2.drawImage(vid, ax,ay,aw,ah, 0,0,FW,FH);
+    sx2.restore();
+    try { pixels=sx2.getImageData(0,0,FW,FH).data; } catch(e){ return false; }
+    return true;
+  }
+
+  /* ---------- where the picture wants ink ---------- */
+  var biteLut=null, biteFor=-1;
+  function ensureBite(){
+    if(biteFor===opt.bite && biteLut) return;
+    biteLut=new Uint8Array(256);
+    var b=0.8 + (opt.bite/100)*2.4, i, v;
+    for(i=0;i<256;i++){
+      v=Math.pow(i/255,b)*255;
+      biteLut[i] = v<6 ? 6 : (v>255?255:v|0);
+    }
+    biteFor=opt.bite;
+  }
+
+  function buildWant(){
+    ensureBite();
+    var m=opt.line/100, i, x, y, o, L, g, tone, edge, v;
+    var lum=new Uint8Array(FW*FH);
+    for(i=0;i<FW*FH;i++){
+      o=i*4;
+      lum[i]=(0.2126*pixels[o] + 0.7152*pixels[o+1] + 0.0722*pixels[o+2])|0;
+    }
+    for(y=0;y<FH;y++){
+      for(x=0;x<FW;x++){
+        i=y*FW+x;
+        L=lum[i];
+        tone=255-L;
+        if(x>0 && x<FW-1 && y>0 && y<FH-1){
+          g=Math.abs(lum[i+1]-lum[i-1]) + Math.abs(lum[i+FW]-lum[i-FW]);
+          edge=g>255?255:g;
+        } else edge=0;
+        v=(1-m)*tone + m*edge*1.6;
+        if(v<0) v=0; else if(v>255) v=255;
+        // sharpened, and never zero — a grain in pure white must still be able to leave
+        want[i] = biteLut[v|0];
+      }
+    }
+  }
+
+  /* ---------- the grains redistribute themselves ---------- */
+  function wAt(x,y){
+    if(x<0)x=0; else if(x>FW-1)x=FW-1;
+    if(y<0)y=0; else if(y>FH-1)y=FH-1;
+    return want[(y|0)*FW+(x|0)];
+  }
+  function walk(){
+    var n=opt.n, step=0.6 + (opt.wander/100)*5.5;
+    var sweeps=3, drift=5;
+    var s, i, x, y, nx, ny, oldC, newC, wOld, wNew, dxw, dyw;
+    for(s=0;s<sweeps;s++){
+      for(i=0;i<n;i++){
+        x=gx[i]; y=gy[i];
+
+        // lean toward wherever the picture wants more ink...
+        dxw=(wAt(x+1.5,y)-wAt(x-1.5,y))/255;
+        dyw=(wAt(x,y+1.5)-wAt(x,y-1.5))/255;
+
+        // ...then take a random step anyway
+        nx = x + drift*dxw*step + (Math.random()*2-1)*step;
+        ny = y + drift*dyw*step + (Math.random()*2-1)*step;
+        if(nx<0) nx=0; else if(nx>FW-1) nx=FW-1;
+        if(ny<0) ny=0; else if(ny>FH-1) ny=FH-1;
+
+        oldC=cellOf(x,y);
+        newC=cellOf(nx,ny);
+
+        // ink cannot stack: a full cell turns the grain away
+        if(newC!==oldC && occ[newC]>=cap) continue;
+
+        wOld=want[((y|0)*FW + (x|0))];
+        wNew=want[((ny|0)*FW + (nx|0))];
+
+        // keep the step outright if it is better, sometimes if it is worse
+        if(wNew>=wOld || Math.random() < wNew/wOld){
+          if(newC!==oldC){ occ[oldC]--; occ[newC]++; }
+          gx[i]=nx; gy[i]=ny;
+        }
+      }
+    }
+  }
+
+  /* ---------- pull the print ---------- */
+  function draw(){
+    var SWp=stage.width, SHp=stage.height;
+    var paper = opt.pig==='chalk' ? '#17150F' : '#EFE9DC';
+    var b=opt.bleed/100;
+
+    ctx.globalCompositeOperation='source-over';
+    ctx.globalAlpha = b>0 ? (1-b) : 1;
+    ctx.fillStyle=paper;
+    ctx.fillRect(0,0,SWp,SHp);
+    ctx.globalAlpha=1;
+
+    var kx=SWp/FW, ky=SHp/FH;
+    var d=Math.max(1.1, kx*0.92);
+    var n=opt.n, i, px, py, o;
+
+    if(opt.pig==='point'){
+      for(i=0;i<n;i++){
+        px=gx[i]; py=gy[i];
+        o=(((py|0)*FW)+(px|0))*4;
+        ctx.fillStyle='rgb('+pixels[o]+','+pixels[o+1]+','+pixels[o+2]+')';
+        ctx.fillRect(px*kx, py*ky, d, d);
+      }
+    } else {
+      ctx.fillStyle = opt.pig==='chalk' ? '#EFE9DC' : '#17150F';
+      for(i=0;i<n;i++){
+        ctx.fillRect(gx[i]*kx, gy[i]*ky, d, d);
+      }
+    }
+    drawGuide();
+  }
+
+  function tick(){
+    if(grab()){
+      buildWant();
+      if(!held) walk();
+      draw();
+    }
+    if(recording){ paintRec(); tickTime(); }
+    raf(tick);
+  }
+
+  function readOut(){
+    hSub.textContent = commas(opt.n)+' grains · none created, none destroyed';
+  }
+
+  /* ---------- frame guide ---------- */
+  function frameRatio(){
+    if(recAspect==='reel')   return 9/16;
+    if(recAspect==='square') return 1;
+    if(recAspect==='wide')   return 16/9;
+    return (W&&H) ? (W/H) : (9/16);
+  }
+  function drawGuide(){
+    if(recAspect==='screen') return;
+    var SW2=stage.width, SH2=stage.height;
+    var ar=frameRatio(), cw, ch;
+    if(SW2/SH2 > ar){ ch=SH2; cw=SH2*ar; } else { cw=SW2; ch=SW2/ar; }
+    var x=(SW2-cw)/2, y=(SH2-ch)/2;
+    if(cw>=SW2-1 && ch>=SH2-1) return;
+    var w=Math.max(2,Math.round(SW2/460)), ins=w*1.5;
+    x+=ins; y+=ins; cw-=ins*2; ch-=ins*2;
+    var len=Math.round(Math.min(cw,ch)*0.055);
+    var corners=[[x,y,1,1],[x+cw,y,-1,1],[x,y+ch,1,-1],[x+cw,y+ch,-1,-1]];
+    var pass,i,c;
+    ctx.save();
+    for(pass=0;pass<2;pass++){
+      ctx.strokeStyle = pass ? 'rgba(255,255,255,.9)' : 'rgba(0,0,0,.4)';
+      ctx.lineWidth   = pass ? w : w*3;
+      ctx.beginPath();
+      for(i=0;i<4;i++){
+        c=corners[i];
+        ctx.moveTo(c[0]+c[2]*len, c[1]);
+        ctx.lineTo(c[0], c[1]);
+        ctx.lineTo(c[0], c[1]+c[3]*len);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /* ---------- delivery canvas ---------- */
+  var recCan=document.createElement('canvas'), recCtx=recCan.getContext('2d');
+  var recFmt='mp4', recAspect='reel';
+  function setupRecCanvas(){
+    var ar=frameRatio(), w, h;
+    if(ar>=1){ w=1920; h=Math.round(w/ar); if(h>1080){ h=1080; w=Math.round(h*ar); } }
+    else     { h=1920; w=Math.round(h*ar); if(w>1080){ w=1080; h=Math.round(w/ar); } }
+    w=Math.max(2,Math.round(w/2)*2);
+    h=Math.max(2,Math.round(h/2)*2);
+    if(recCan.width!==w || recCan.height!==h){ recCan.width=w; recCan.height=h; }
+  }
+  function paintRec(){
+    var sw=stage.width, sh=stage.height, dw=recCan.width, dh=recCan.height;
+    if(!sw||!sh||!dw||!dh) return;
+    var sr=sw/sh, dr=dw/dh, cx=0, cy=0, cw=sw, ch=sh;
+    if(sr>dr){ cw=sh*dr; cx=(sw-cw)/2; } else { ch=sw/dr; cy=(sh-ch)/2; }
+    recCtx.imageSmoothingEnabled=true;
+    recCtx.drawImage(stage, cx,cy,cw,ch, 0,0,dw,dh);
+  }
+
+  /* ---------- stills ---------- */
+  function shutterFlash(){
+    flash.style.transition='none';
+    flash.style.opacity='.8';
+    setTimeout(function(){
+      flash.style.transition='opacity .45s';
+      flash.style.opacity='0';
+    },60);
+  }
+  function saveUrl(url,name){
+    var a=document.createElement('a');
+    if('download' in a){
+      a.href=url; a.download=name;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    } else { window.open(url,'_blank'); }
+  }
+  document.getElementById('bShot').addEventListener('click', function(){
+    shutterFlash();
+    var url;
+    try { url=stage.toDataURL('image/png'); } catch(e){ toast('Could not save'); return; }
+    saveUrl(url,'ink-'+Date.now()+'.png');
+    toast(commas(opt.n)+' grains · saved');
+  });
+
+  /* ---------- video ---------- */
+  var recorder=null, chunks=[], recording=false, recStart=0, micOn=false, micStream=null;
+  var recBtn=document.getElementById('bRec');
+  var recDot=document.getElementById('recDot');
+  var recTime=document.getElementById('recTime');
+  var MAXMS=5*60*1000;
+
+  function pickMime(withAudio){
+    if(!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+    var mp4 = withAudio
+      ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4;codecs=h264,aac','video/mp4']
+      : ['video/mp4;codecs=avc1.42E01E','video/mp4;codecs=avc1','video/mp4;codecs=h264','video/mp4'];
+    var webm = withAudio
+      ? ['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']
+      : ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+    var list=(recFmt==='webm') ? webm.concat(mp4) : mp4.concat(webm);
+    var i;
+    for(i=0;i<list.length;i++) if(MediaRecorder.isTypeSupported(list[i])) return list[i];
+    return '';
+  }
+  function tickTime(){
+    var s=Math.floor((now()-recStart)/1000);
+    recTime.textContent=Math.floor(s/60)+':'+(s%60<10?'0':'')+(s%60);
+    if(now()-recStart>MAXMS) stopRec();
+  }
+  function startRec(){
+    if(!window.MediaRecorder){ toast('This browser cannot record video'); return; }
+    setupRecCanvas();
+    paintRec();
+    if(!recCan.captureStream){ toast('This browser cannot record video'); return; }
+    var s;
+    try { s=recCan.captureStream(30); } catch(e){ toast('Capture failed'); return; }
+    var withAudio=!!(micOn && micStream);
+    if(withAudio){
+      var at=micStream.getAudioTracks(),i;
+      for(i=0;i<at.length;i++) s.addTrack(at[i]);
+    }
+    var mime=pickMime(withAudio);
+    try {
+      recorder = mime ? new MediaRecorder(s,{ mimeType:mime, videoBitsPerSecond:10000000 })
+                      : new MediaRecorder(s);
+    } catch(e){
+      try { recorder=new MediaRecorder(s); }
+      catch(e2){ toast('Recorder unavailable'); return; }
+    }
+    chunks=[];
+    recorder.ondataavailable=function(ev){ if(ev.data && ev.data.size) chunks.push(ev.data); };
+    recorder.onstop=function(){
+      var type=(recorder && recorder.mimeType) ? recorder.mimeType : (mime||'video/webm');
+      var isMp4=type.indexOf('mp4')>-1;
+      var blob=new Blob(chunks,{ type: isMp4?'video/mp4':'video/webm' });
+      chunks=[];
+      var url=URL.createObjectURL(blob);
+      saveUrl(url,'ink-'+Date.now()+'.'+(isMp4?'mp4':'webm'));
+      setTimeout(function(){ URL.revokeObjectURL(url); },60000);
+      toast(isMp4 ? (recCan.width+'×'+recCan.height+' mp4 saved')
+                  : 'Saved as webm — this browser has no mp4 encoder');
+    };
+    try { recorder.start(1000); }
+    catch(e){ toast('Could not start recording'); return; }
+    recording=true; recStart=now();
+    recBtn.className='on'; recDot.className='on'; recTime.textContent='0:00';
+  }
+  function stopRec(){
+    if(!recording) return;
+    recording=false;
+    recBtn.className=''; recDot.className='';
+    try { recorder.stop(); } catch(e){}
+  }
+  recBtn.addEventListener('click', function(){ if(recording) stopRec(); else startRec(); });
+
+  document.getElementById('bMic').addEventListener('click', function(){
+    var self=this;
+    if(micOn){
+      micOn=false;
+      if(micStream){ var t=micStream.getTracks(),i; for(i=0;i<t.length;i++) t[i].stop(); micStream=null; }
+      self.className='b'; self.textContent='Sound off';
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){
+      micStream=s; micOn=true;
+      self.className='b on'; self.textContent='Sound on';
+    })['catch'](function(){ toast('Microphone refused'); });
+  });
+
+  /* ---------- sheet ---------- */
+  function openSheet(v){
+    sheet.className = v ? 'on' : '';
+    scrim.className = v ? 'on' : '';
+    document.getElementById('bSetup').className = v ? 'tab on' : 'tab';
+  }
+  document.getElementById('bSetup').addEventListener('click', function(){
+    openSheet(sheet.className!=='on');
+  });
+  document.getElementById('bClose').addEventListener('click', function(){ openSheet(false); });
+  scrim.addEventListener('click', function(){ openSheet(false); });
+
+  /* ---------- controls ---------- */
+  (function(){
+    var btns=document.getElementById('segPig').getElementsByTagName('button'), i;
+    for(i=0;i<btns.length;i++){
+      (function(b){
+        b.addEventListener('click', function(){
+          var j;
+          for(j=0;j<btns.length;j++) btns[j].className='b';
+          b.className='b on';
+          opt.pig=b.getAttribute('data-v');
+          document.documentElement.style.setProperty('--paper', opt.pig==='chalk' ? '#17150F' : '#EFE9DC');
+        });
+      })(btns[i]);
+    }
+  })();
+
+  var reT=null;
+  function slide(id,out,key,recharge){
+    var s=document.getElementById(id), o=document.getElementById(out);
+    s.addEventListener('input', function(){
+      opt[key]=parseInt(s.value,10);
+      o.textContent=opt[key];
+      if(recharge){
+        if(reT) clearTimeout(reT);
+        reT=setTimeout(charge, 80);
+      }
+    });
+  }
+  slide('sN','vN','n',true);
+  slide('sLine','vLine','line',false);
+  slide('sWander','vWander','wander',false);
+  slide('sBleed','vBleed','bleed',false);
+  slide('sBite','vBite','bite',false);
+
+  document.getElementById('bShake').addEventListener('click', charge);
+  document.getElementById('bHold').addEventListener('click', function(){
+    held=!held;
+    this.className = held ? 'b on' : 'b';
+    this.textContent = held ? 'Held' : 'Hold';
+  });
+  document.getElementById('bFlip').addEventListener('click', function(){
+    facing = (facing==='user') ? 'environment' : 'user';
+    start();
+  });
+  document.getElementById('bFmt').addEventListener('click', function(){
+    recFmt = (recFmt==='mp4') ? 'webm' : 'mp4';
+    this.textContent = (recFmt==='mp4') ? 'MP4' : 'WebM';
+    this.className = (recFmt==='mp4') ? 'b on' : 'b';
+  });
+  document.getElementById('bAspect').addEventListener('click', function(){
+    recAspect = (recAspect==='reel')   ? 'square'
+              : (recAspect==='square') ? 'wide'
+              : (recAspect==='wide')   ? 'screen'
+                                       : 'reel';
+    this.textContent = recAspect==='reel'   ? 'Reel 9:16'
+                     : recAspect==='square' ? 'Square 1:1'
+                     : recAspect==='wide'   ? 'Wide 16:9'
+                                            : 'Screen';
+    setupRecCanvas();
+  });
+
+  /* while a control is being dragged, get the panel out of the way */
+  (function(){
+    var peekT=null;
+    function peek(on){
+      if(on){
+        if(peekT){ clearTimeout(peekT); peekT=null; }
+        sheet.style.opacity='.14';
+        scrim.style.opacity='0';
+      } else {
+        if(peekT) clearTimeout(peekT);
+        peekT=setTimeout(function(){
+          sheet.style.opacity='';
+          scrim.style.opacity='';
+        }, 240);
+      }
+    }
+    var rs=sheet.getElementsByTagName('input'), i;
+    for(i=0;i<rs.length;i++){
+      rs[i].addEventListener('touchstart', function(){ peek(true); }, false);
+      rs[i].addEventListener('mousedown',  function(){ peek(true); }, false);
+    }
+    window.addEventListener('touchend', function(){ peek(false); }, false);
+    window.addEventListener('mouseup',  function(){ peek(false); }, false);
+  })();
+
+  document.getElementById('bStart').addEventListener('click', start);
+
+  resize();
+})();
+</script>
+</body>
+</html>
